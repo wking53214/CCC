@@ -180,7 +180,7 @@ Each measurement below is tied to the commit it was run on. Commands and conditi
 | Tests, without CNS | 776 passed, 4 skipped, 7 xfailed on `6f80792` only. Not re-measured on later commits. |
 | CNS suite against CCC | 3019 passed, 0 skipped, run on 2026-11-07 against the CCC code that became `2fd993a` (CNS PR #121 branch). |
 | EXECUTED 2026-11-15 | At `2379de8`, Python 3.13, CNS installed from a checkout of CNS `5ad55ce` (editable), `cccb` not installed: 1084 passed with `tests/test_integration_ccc_cccb_cns.py` left out. Running the whole suite in that state stops at collection: that module imports `cccb`, which is not installed, so one error interrupts the run (the conftest's skip message named only 10 match-extra modules and this module was not among them. The module is now on the skip list. That fix was checked only by collecting the suite with a stand-in `cns` package, not with a real CNS install: INSPECTED). Not run: CI, with-`cccb` runs. |
-| Pins | The optional `cns` extra is pinned to the tag v4.3.0 (`pyproject.toml`). The `match` extra pins `cccb` to commit `9419341`, the first that takes and reports the two cut-offs. |
+| Pins | The optional `cns` extra is pinned to the tag v4.4.0 (`pyproject.toml`). The `match` extra pins `cccb` to commit `9419341`, the first that takes and reports the two cut-offs. |
 | Write permission | Eleven machine-side doors ask the application's `write_permission` first (listed in section 8). The human operations never ask it; they ask the application's `human_verifier`, if one is given. |
 
 ## 5. Core Invariants & Guarantees
