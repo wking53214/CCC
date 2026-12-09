@@ -83,7 +83,7 @@ The three middle hand-offs of the evidence spine (TIE evidence into a kernel roo
 
 | In | Out |
 |---|---|
-| Calls on `CCCSystem` carrying an `Actor`, content, evidence ids and (for human acts) an `authorization_basis` | An immutable `Artifact` or event, a `RuleDecision` in the rule history (`store.rule_decisions`), an `AuditEvent` in the audit trail (`store.audit_events`) for a consequential operation, or a `ConstitutionViolation` raised before any record changes. The rule history and the audit trail are separate records. |
+| Calls on `CCCSystem` carrying an `Actor`, content, evidence ids and (for human acts) an `authorization_basis` | An immutable `Artifact` or event, a `RuleDecision` in the rule history (`store.rule_decisions`), an `AuditEvent` in the audit trail (`store.audit_events`) for a consequential operation, or, for a rule violation, a `ConstitutionViolation` raised before any record changes. A malformed argument is not covered by that: `ingest(..., epistemic_status="bogus")` raises `AttributeError` after the record is already stored (EXECUTED 2026-12-09). The rule history and the audit trail are separate records. |
 | A `write_permission` callable the application supplies (or `allow_unguarded_writes=True`) | `WritePermissionRefused` if it answers anything but `True` |
 | A `human_verifier` callable the application supplies (or `allow_unverified_humans=True`) | `HumanVerificationRefused` if it answers anything but `True` |
 | A JSON snapshot (`CCCStore.save` / `load`) | The same store back, including the rule history and the audit trail |
