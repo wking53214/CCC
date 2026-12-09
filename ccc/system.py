@@ -647,6 +647,8 @@ class CCCSystem:
         reason: str = "material ingested",
         authorization_basis: str | None = None,
     ) -> Artifact:
+        if not isinstance(epistemic_status, EpistemicStatus):
+            raise TypeError(f"epistemic_status must be an EpistemicStatus; got {epistemic_status!r}")
         actor = actor or Actor.system()
         metadata = dict(metadata or {})
         for source_id in source_material:
