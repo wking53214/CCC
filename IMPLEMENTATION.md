@@ -4,7 +4,8 @@ Status: core implementation requirements implemented, with explicitly
 documented partial implementations, unimplemented capabilities and unresolved
 constitutional mappings (see "Partially implemented", "Not implemented" and
 "Unresolved questions" below).
-Revised 2026-11-07 against main `6f80792`. The original build report
+Revised 2026-11-07 against main `6f80792`; test counts re-measured 2026-12-10
+on main `afc0f84` (see "Validation commands and results"). The original build report
 described a larger feature set. Several of those features were removed on
 2026-10-06 (see "Buried record types" below), and this revision removes them
 from the description.
@@ -308,3 +309,15 @@ Measured 2026-11-07 on main `6f80792`, Python 3.13:
   accepts explicit human adoption, erases the evidence root, downgrades the
   dependent conclusion, and reports a valid constitutional invariant check.
 - ruff (pinned 0.15.22): clean.
+
+Re-measured 2026-12-10 on main `afc0f84`:
+
+- GitHub Actions run 48423184038 (Python 3.11 and 3.12, CCCb installed from
+  the `match` extra): without CNS 857 passed, 4 skipped, 7 xfailed; with the
+  pinned CNS (`CCC_REQUIRE_CNS=1`) 1422 passed, 7 xfailed; ruff clean;
+- local run, Python 3.13, `.[match,cns,dev]` installed, `CCC_REQUIRE_CNS=1`:
+  1422 passed, 7 xfailed;
+- constitutional harness (`python3 -m ccc.testing`, same local run): 62 total,
+  36 PASS, 8 RETIRED, 18 UNSPECIFIED, 0 FAIL, 0 ERROR, 0 SKIPPED;
+- not re-measured: the count with neither CNS nor CCCb installed, and the CNS
+  suite run against CCC.
