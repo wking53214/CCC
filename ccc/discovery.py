@@ -52,6 +52,8 @@ class DiscoveryManager:
         event_start_date: str | None = None,
         event_end_date: str | None = None,
     ) -> DiscoveryRecord:
+        if not isinstance(epistemic_status, EpistemicStatus):
+            raise TypeError(f"epistemic_status must be an EpistemicStatus; got {epistemic_status!r}")
         if epistemic_status in {EpistemicStatus.HISTORICAL_RECORD, EpistemicStatus.EVIDENCE} and actor.kind in {ActorType.MODEL, ActorType.SYSTEM}:
             self.rules.evaluate(
                 "CCC-DISCOVERY-001",
