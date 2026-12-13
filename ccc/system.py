@@ -1182,6 +1182,8 @@ class CCCSystem:
         duplicate-tagged records; that filtering isn't built yet, but the
         tag it depends on now exists and is on the record.
         """
+        if not isinstance(epistemic_status, EpistemicStatus):
+            raise TypeError(f"epistemic_status must be an EpistemicStatus; got {epistemic_status!r}")
         if self.text_matcher is None:
             raise TextMatcherMissing(
                 "refusing to record a machine finding with no text matcher "
