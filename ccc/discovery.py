@@ -31,7 +31,8 @@ from .models import (
 class DiscoveryManager:
     HUMAN_123_ATTRIBUTION = "HUMAN_ESTABLISHED: 1 = anomaly, 2 = pattern, 3 = mandate"
 
-    def __init__(self, store, audit, rules, evidence) -> None:
+    def __init__(self, store, audit, rules, evidence, *, refuse_removed_text=None) -> None:
+        self._refuse_removed_text = refuse_removed_text
         self.store = store
         self.audit = audit
         self.rules = rules
@@ -52,6 +53,8 @@ class DiscoveryManager:
         event_start_date: str | None = None,
         event_end_date: str | None = None,
     ) -> DiscoveryRecord:
+        if self._refuse_removed_text is not None:
+            self._refuse_removed_text("discover", conclusion)
         if not isinstance(epistemic_status, EpistemicStatus):
             raise TypeError(f"epistemic_status must be an EpistemicStatus; got {epistemic_status!r}")
         if epistemic_status in {EpistemicStatus.HISTORICAL_RECORD, EpistemicStatus.EVIDENCE} and actor.kind in {ActorType.MODEL, ActorType.SYSTEM}:

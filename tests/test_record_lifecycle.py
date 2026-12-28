@@ -10,6 +10,7 @@ from hashlib import sha256
 
 import pytest
 
+from ccc.errors import ErasedContentRefused
 from ccc import Actor, CCCSystem, EpistemicStatus
 from ccc.record_status import (
     ABSENT, ERASED, HELD, REDACTED, REJECTED, SUPERSEDED, attest, record_status,
@@ -46,7 +47,8 @@ def test_removed_text_handed_in_again_under_a_new_id_stays_removed(remove, answe
     system = CCCSystem(allow_unguarded_writes=True, allow_unverified_humans=True)
     original = _record(system, candidate_id="c1")
     getattr(system, remove)(original.artifact_id, **HUMAN)
-    _record(system, candidate_id="c2")  # the same text, a new id
+    with pytest.raises(ErasedContentRefused):
+        _record(system, candidate_id="c2")  # the same text, a new id
     assert _ask(system, candidate_id="c2") == answer
 
 
@@ -59,15 +61,17 @@ def test_removal_of_one_text_does_not_touch_a_different_text_under_another_id():
 
 def test_a_removed_record_from_another_source_does_not_block_this_one():
     system = CCCSystem(allow_unguarded_writes=True, allow_unverified_humans=True)
-    system.erase(_record(system, source="other-model", candidate_id="x1").artifact_id, **HUMAN)
-    _record(system, candidate_id="c1")
+    other = _record(system, source="other-model", candidate_id="x1")
+    _record(system, candidate_id="c1")  # recorded before the removal
+    system.erase(other.artifact_id, **HUMAN)
     assert _ask(system) == HELD
 
 
 def test_removal_still_wins_when_the_caller_checks_stamps():
     system = CCCSystem(allow_unguarded_writes=True, allow_unverified_humans=True)
     system.erase(_record(system, candidate_id="c1", key=KEY).artifact_id, **HUMAN)
-    _record(system, candidate_id="c2", key=KEY)
+    with pytest.raises(ErasedContentRefused):
+        _record(system, candidate_id="c2", key=KEY)
     assert _ask(system, candidate_id="c2", key=KEY) == ERASED
 
 

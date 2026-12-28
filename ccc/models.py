@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 import hmac
+import unicodedata
 from hashlib import sha256
 from types import MappingProxyType
 from typing import Any, Mapping
@@ -130,6 +131,15 @@ def content_digest(content: str | None) -> str | None:
     if content is None:
         return None
     return sha256(content.encode("utf-8")).hexdigest()
+
+
+def loose_content_digest(content: str) -> str | None:
+    """A fingerprint that ignores case, spacing, invisible format characters and Unicode compatibility forms, for
+    refusing removed text that comes back slightly changed. None for text with nothing left after that. It does not
+    catch a rewording."""
+    text = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", content).casefold())
+    text = " ".join("".join(ch for ch in text if unicodedata.category(ch) != "Cf").split())
+    return content_digest(text) if text else None
 
 
 #: The prefix of a keyed tombstone fingerprint, so it can never be mistaken for a plain one.

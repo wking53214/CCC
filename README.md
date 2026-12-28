@@ -433,8 +433,8 @@ candidate_id, text_digest)` answers `held`, `absent`, `altered`, `erased`,
 `redacted`, `rejected`, `superseded` or (with a key, below) `unattested`. Only records
 created by the named machine actor count, and the fingerprint is recomputed from the
 stored text. A human erasure or redaction wins over every other copy, and follows the
-text as well as the id: the same text handed in again under a new candidate id is still
-`erased` or `redacted`. Text a human rejected answers `rejected`, and text with a
+text as well as the id: the same text under a new candidate id is still
+`erased` or `redacted`, and a new write of it is refused (below). Text a human rejected answers `rejected`, and text with a
 successor answers `superseded`, under any id. It is a read: no record, audit event or rule
 decision is written. Tests: `tests/test_record_status.py`, which run in CI.
 
@@ -448,6 +448,17 @@ is never `held`; if no matching record is stamped the answer is `unattested`. Wi
 the answer is exactly as unauthenticated as before, and records written before a key was
 in use carry no stamp, so they need to be handed off again to be counted.
 Tests: `tests/test_record_attestation.py`.
+
+**Removed text is not taken in again.** `ingest`, `record`, `derive`, `infer`,
+`interpret`, `discover` and `record_external_finding` raise `ErasedContentRefused`, before
+writing anything, for text that matches a record a human erased or redacted, whoever wrote
+it. The match ignores case, spacing, invisible format characters and Unicode compatibility
+forms. A human who wants the text back uses `correct`; the human-only operations are not
+checked. Erasing or redacting a decision also removes its options, reasons and assumptions.
+Limits: a rewording or a change of punctuation is not caught; a copy recorded before the
+removal keeps its text; road signs, questions and free-text reasons are not checked; and a
+record removed before this check existed matches its exact text only. Tests:
+`tests/test_erasure_sticks.py`.
 
 **A save never writes over a state it has not seen.** `save` raises `StaleStateError`
 and writes nothing when the file holds a state this system neither loaded nor wrote (and
