@@ -26,7 +26,7 @@ from .text_matching import (
     require_matcher,
 )
 from .text_matching import INSTALL_HINT as _MATCHER_HINT
-from .errors import (HumanVerificationRefused, InvalidTransition, PrivateSourcesNotStated, UnguardedSystemError,
+from .errors import (ErasedContentRefused, HumanVerificationRefused, InvalidTransition, PrivateSourcesNotStated, UnguardedSystemError,
                      WritePermissionRefused)
 from .semantic import DEFAULT_SEMANTIC_THRESHOLD, evaluate_recurrence
 from .epistemic_state import EpistemicManager
@@ -37,6 +37,8 @@ from .lineage import LineageManager
 from .models import (
     TOMBSTONE_PREFIX,
     tombstone_digest,
+    content_digest,
+    loose_content_digest,
     Actor,
     ActorType,
     AnalysisStage,
@@ -207,6 +209,34 @@ def _decision_record(options, selected_option, rejected, deferred, assumptions) 
         "deferred": deferred,
     })
     return record
+
+
+#: Metadata keys that hold what a human weighed in a decision. Erasing or redacting the record removes them.
+_DECISION_TEXT_KEYS = ("options", "selected_option", "rejected", "deferred", "assumptions")
+
+#: Where a removed record keeps the fingerprint that ignores case and spacing (see loose_content_digest).
+_REMOVED_TEXT_KEY = "removed_text_digest"
+
+
+def _without_decision_text(values):
+    if not isinstance(values, Mapping):
+        return values
+    return {key: value for key, value in values.items() if key not in _DECISION_TEXT_KEYS}
+
+
+def _refuses_removed_text(operation: str):
+    """Make a write door refuse text that a human erased or redacted. Human-only operations (correct, amend,
+    supersede, decide) do not pass through it, so a human can still bring the text back."""
+
+    def decorate(method):
+        @functools.wraps(method)
+        def refuses(self, content, *args, **kwargs):
+            self._refuse_removed_text(operation, content)
+            return method(self, content, *args, **kwargs)
+
+        return refuses
+
+    return decorate
 
 
 def _state(artifact: Artifact) -> dict[str, Any]:
@@ -467,7 +497,8 @@ class CCCSystem:
         # The managers that create findings and road signs are kept raw for CCC's own calls, which are already under
         # an ask, and shown to callers through a face that asks the write permission at the same doors.
         self._road_signs = RoadSignManager(self.store, self.audit_trail, self.rules)
-        self._discovery = DiscoveryManager(self.store, self.audit_trail, self.rules, self.evidence)
+        self._discovery = DiscoveryManager(self.store, self.audit_trail, self.rules, self.evidence,
+                                           refuse_removed_text=self._refuse_removed_text)
         self.road_signs = _AsksPermission(self._road_signs, self, ("detect_road_sign", "record_road_sign"))
         self.discovery = _AsksPermission(self._discovery, self, ("discover",))
         require_matcher(text_matcher)
@@ -627,6 +658,25 @@ class CCCSystem:
         if self._human_verifier is not None and not self._human_depth:
             self._verify_human(operation, actor, target_ids, content, authorization_basis, None)
 
+    def _refuse_removed_text(self, operation: str, content) -> None:
+        """Raise ErasedContentRefused when ``content`` is text a human erased or redacted: the same text, or the same
+        ignoring case and spacing. A record removed before that second fingerprint was kept matches exact text only."""
+        if not isinstance(content, str):
+            return  # not text, so it matches nothing; what takes it says what is wrong with it
+        removed = [a for a in self.store.artifacts.values()
+                   if a.state in (ArtifactState.ERASED, ArtifactState.REDACTED)]
+        loose = loose_content_digest(content) if removed else None
+        if loose is None:
+            return
+        exact_matches, loose_matches = {content_digest(content)}, {loose}
+        if self._tombstone_key is not None:
+            exact_matches |= {tombstone_digest(self._tombstone_key, d) for d in exact_matches}
+            loose_matches |= {tombstone_digest(self._tombstone_key, d) for d in loose_matches}
+        ids = tuple(a.artifact_id for a in removed
+                    if a.content_digest in exact_matches or (a.metadata or {}).get(_REMOVED_TEXT_KEY) in loose_matches)
+        if ids:
+            raise ErasedContentRefused(operation, ids)
+
     def _store_artifact(
         self,
         content: str,
@@ -739,10 +789,11 @@ class CCCSystem:
     # The front door: asks the write permission once, then does exactly what _store_artifact does. decide and _version
     # call _store_artifact directly, so a human's decision and a corrected, amended or superseding version never ask.
     # _ingest is the same door under the name callers already reach for, so it asks too.
-    ingest = _asks_permission("ingest")(_not_a_conclusion(_store_artifact))
-    _ingest = _asks_permission("ingest")(_not_a_conclusion(_store_artifact))
+    ingest = _asks_permission("ingest")(_refuses_removed_text("ingest")(_not_a_conclusion(_store_artifact)))
+    _ingest = _asks_permission("ingest")(_refuses_removed_text("ingest")(_not_a_conclusion(_store_artifact)))
 
     @_asks_permission("record")
+    @_refuses_removed_text("record")
     @_not_a_conclusion
     def record(self, content: str, **kwargs) -> Artifact:
         return self._store_artifact(content, **kwargs)
@@ -759,6 +810,7 @@ class CCCSystem:
         machine_consensus: bool = False,
         topics: tuple[str, ...] = (),
     ) -> Artifact:
+        self._refuse_removed_text("conclusion", conclusion)
         actor = actor or Actor.model()
         artifact = self._store_artifact(
             conclusion,
@@ -1050,13 +1102,23 @@ class CCCSystem:
             evidence=(artifact_id,),
         )
         metadata = {**old.metadata, f"{operation.lower()}_reason": reason}
+        metadata = _without_decision_text(metadata)
         kept_digest = old.content_digest
+        if old.content is not None:
+            loose = loose_content_digest(old.content)
+            if loose:
+                metadata[_REMOVED_TEXT_KEY] = loose
         if self._tombstone_key is not None:
             # A plain fingerprint of removed text lets anyone confirm a guess at it; a keyed one does not (A16).
+            # A record removed once already holds keyed ones; keying them again would lose the match.
+            def keyed(digest: str) -> str:
+                return digest if digest.startswith(TOMBSTONE_PREFIX) else tombstone_digest(self._tombstone_key, digest)
+
             if kept_digest:
-                kept_digest = tombstone_digest(self._tombstone_key, kept_digest)
-            if isinstance(metadata.get("text_digest"), str):
-                metadata["text_digest"] = tombstone_digest(self._tombstone_key, metadata["text_digest"])
+                kept_digest = keyed(kept_digest)
+            for name in ("text_digest", _REMOVED_TEXT_KEY):
+                if isinstance(metadata.get(name), str):
+                    metadata[name] = keyed(metadata[name])
         updated = replace(
             old,
             content=None,
@@ -1066,6 +1128,12 @@ class CCCSystem:
             metadata=metadata,
         )
         self.store.replace_artifact(updated)
+        # The decision's own audit entry repeats what was weighed, so it loses the same text.
+        self.store.audit_events[:] = [
+            replace(event, new_state=_without_decision_text(event.new_state))
+            if event.object_id == artifact_id and event.operation == "DECIDE" else event
+            for event in self.store.audit_events
+        ]
         self.lineage.link(
             artifact_id,
             artifact_id,
@@ -1252,6 +1320,9 @@ class CCCSystem:
                     "rather than raising a bare TypeError deeper in the call"
                 )
         supporting_evidence = tuple(f"{source}: {excerpt}" for source, excerpt in evidence)
+        # Before anything is written: a finding must not carry removed text back, as its conclusion or as an excerpt.
+        for text in (finding.conclusion, *(excerpt for _source, excerpt in evidence)):
+            self._refuse_removed_text("record_external_finding", text)
         comparison_text = "\n".join(excerpt for _source, excerpt in evidence) or finding.conclusion
 
         # Duplicate check first. The matcher measures; CCC decides what a

@@ -11,12 +11,13 @@ import hashlib
 import hmac
 import json
 import os
+from contextlib import contextmanager
 from dataclasses import fields, is_dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Iterable, Mapping, TypeVar
+from typing import Any, Iterable, Iterator, Mapping, TypeVar
 
-from .errors import DuplicateId, NotFound, StateIntegrityError
+from .errors import DuplicateId, NotFound, StaleStateError, StateIntegrityError
 from .models import (
     Actor,
     ActorType,
@@ -41,6 +42,30 @@ from .models import (
 
 
 T = TypeVar("T")
+
+try:  # POSIX only; without it two writers saving at the same instant can still race
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None
+
+
+def _file_digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@contextmanager
+def _save_lock(target: Path) -> Iterator[None]:
+    """One saver at a time in this directory, so the check and the rename happen together. It locks the directory
+    itself, so no extra file is left behind."""
+    if fcntl is None:  # pragma: no cover
+        yield
+        return
+    directory = os.open(target.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(directory)
 
 
 def _primitive(value: Any) -> Any:
@@ -93,6 +118,9 @@ class CCCStore:
 
     def __init__(self, persistence_path: str | Path | None = None) -> None:
         self.persistence_path = Path(persistence_path) if persistence_path else None
+        # Digests of the state files this store has read or written. save()
+        # refuses to write over a file holding anything else.
+        self._seen_states: set[str] = set()
         self.artifacts: dict[str, Artifact] = {}
         self.provenance_events: list[ProvenanceEvent] = []
         self.epistemic_events: list[EpistemicEvent] = []
@@ -234,7 +262,11 @@ class CCCStore:
 
     def save(self, path: str | Path | None = None, *, integrity_key: bytes | None = None) -> Path:
         """Write the state. With ``integrity_key`` (the caller's, at least 16 bytes; CCC keeps none), the file carries
-        an HMAC over exactly the state written, so ``load`` with the same key refuses a file changed since."""
+        an HMAC over exactly the state written, so ``load`` with the same key refuses a file changed since.
+
+        Raises ``StaleStateError``, writing nothing, if the file holds a state this store neither loaded nor wrote
+        and is not what it is about to write: another writer changed it, or this system never read it. Writing over
+        it could undo an erasure."""
         target = Path(path) if path else self.persistence_path
         if target is None:
             raise ValueError("a persistence path is required")
@@ -253,14 +285,23 @@ class CCCStore:
         # half-written one that loads as corrupt (or, truncated to nothing, as
         # a fresh store). The rename is atomic on POSIX; fsync makes the bytes
         # durable before it. Nothing is claimed beyond that: the directory
-        # entry itself is not fsynced, and two writers still race.
+        # entry itself is not fsynced.
         temp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         try:
             with open(temp, "w", encoding="utf-8") as handle:
                 handle.write(text)
                 handle.flush()
                 os.fsync(handle.fileno())
-            os.replace(temp, target)
+            written_digest = _file_digest(temp)
+            with _save_lock(target):
+                if target.is_file() and target.stat().st_size and _file_digest(target) not in (
+                        self._seen_states | {written_digest}):
+                    raise StaleStateError(
+                        f"{target}: it holds a state this system did not load or write, so saving would lose what "
+                        "is there; nothing was written. Load it again and redo the change."
+                    )
+                os.replace(temp, target)
+                self._seen_states.add(written_digest)
         except BaseException:
             temp.unlink(missing_ok=True)
             raise
@@ -271,7 +312,8 @@ class CCCStore:
         """Read a saved state. With ``integrity_key``, the file must carry an integrity record that verifies under
         that key, or StateIntegrityError is raised and nothing is loaded. Without one, any integrity record is
         ignored and the file loads as before."""
-        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = Path(path).read_bytes()
+        raw = json.loads(data.decode("utf-8"))
         integrity = raw.pop(INTEGRITY_FIELD, None) if isinstance(raw, dict) else None
         if integrity_key is not None:
             key = _require_integrity_key(integrity_key)
@@ -283,6 +325,7 @@ class CCCStore:
                 raise StateIntegrityError(f"{path}: the integrity record does not verify under this key; the file "
                                           "was changed after it was saved, or saved with another key")
         store = cls(path)
+        store._seen_states.add(hashlib.sha256(data).hexdigest())
 
         for value in raw.get("artifacts", []):
             store.add_artifact(

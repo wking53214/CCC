@@ -12,7 +12,7 @@ from hashlib import sha256
 import pytest
 
 from ccc import Actor, CCCSystem
-from ccc.errors import UnguardedSystemError
+from ccc.errors import UnguardedSystemError, ErasedContentRefused
 from ccc.models import TOMBSTONE_PREFIX
 from ccc.store import CCCStore
 from ccc.record_status import ERASED, HELD, REDACTED, record_status
@@ -65,7 +65,8 @@ def test_without_a_key_the_plain_fingerprint_is_kept_and_a_guess_can_be_confirme
 def test_removed_text_handed_in_again_under_a_new_id_stays_removed_with_a_key(remove, answer):
     system = CCCSystem(tombstone_key=KEY, **OPEN)
     getattr(system, remove)(_record(system, candidate_id="c1").artifact_id, **HUMAN)
-    _record(system, candidate_id="c2")
+    with pytest.raises(ErasedContentRefused):
+        _record(system, candidate_id="c2")
     assert _ask(system, "c2") == answer
 
 
@@ -79,7 +80,8 @@ def test_a_different_text_is_untouched_by_a_keyed_tombstone():
 def test_the_keyed_tombstone_survives_a_save_and_a_load_with_the_same_key(tmp_path):
     path, _ = _removed_and_saved(tmp_path, KEY)
     reopened = CCCSystem(persistence_path=path, tombstone_key=KEY, **OPEN)
-    _record(reopened, candidate_id="c2")
+    with pytest.raises(ErasedContentRefused):
+        _record(reopened, candidate_id="c2")
     assert _ask(reopened, "c2") == ERASED
 
 
@@ -97,7 +99,8 @@ def test_a_store_holding_keyed_tombstones_refuses_to_open_without_the_key(tmp_pa
 def test_a_record_removed_before_the_key_was_set_keeps_matching_by_its_plain_fingerprint(tmp_path):
     path, _ = _removed_and_saved(tmp_path, None)
     reopened = CCCSystem(persistence_path=path, tombstone_key=KEY, **OPEN)
-    _record(reopened, candidate_id="c2")
+    with pytest.raises(ErasedContentRefused):
+        _record(reopened, candidate_id="c2")
     assert _ask(reopened, "c2") == ERASED
 
 
