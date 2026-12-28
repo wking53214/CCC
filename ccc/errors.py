@@ -61,6 +61,25 @@ class StateIntegrityError(CCCError):
     The file was changed after it was saved, or saved without the key, or with another key. Nothing was loaded."""
 
 
+class StaleStateError(CCCError):
+    """A save would have written over a state file that changed since this system last read or wrote it.
+
+    Nothing was written. Load the file again and redo the change, so that what the other writer did (an
+    erasure above all) is kept."""
+
+
+class ErasedContentRefused(CCCError):
+    """A write door was given text that a human erased or redacted, so the call did nothing.
+
+    ``artifact_ids`` names the removed records. A human who wants the text back uses ``correct``."""
+
+    def __init__(self, operation: str, artifact_ids: tuple[str, ...]) -> None:
+        super().__init__(f"{operation}: the text matches removed record(s) {', '.join(artifact_ids)}; "
+                         "nothing was written")
+        self.operation = operation
+        self.artifact_ids = artifact_ids
+
+
 class NotFound(CCCError):
     """A requested immutable object identifier is not present."""
 

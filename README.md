@@ -449,6 +449,13 @@ the answer is exactly as unauthenticated as before, and records written before a
 in use carry no stamp, so they need to be handed off again to be counted.
 Tests: `tests/test_record_attestation.py`.
 
+**A save never writes over a state it has not seen.** `save` raises `StaleStateError`
+and writes nothing when the file holds a state this system neither loaded nor wrote (and
+not the one it is about to write), so a copy loaded before an erasure cannot put the text
+back. Load the file again and redo the change. To replace a saved file on purpose, remove
+it first. On POSIX, savers in one directory take turns; elsewhere two saves at the same
+instant can still race. Tests: `tests/test_stale_save.py`.
+
 **Two more optional keys, the caller's, at least 16 bytes each; CCC keeps none.**
 `integrity_key` makes every save carry an HMAC over the state written, and a load with
 the key (`CCCSystem(persistence_path=...)`, `CCCSystem.load`, `CCCStore.load`) refuses a
